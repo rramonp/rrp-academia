@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Academia RRP</title>
+<meta name="theme-color" content="#0e1014">
+<link rel="icon" href="/rrp-academia/icono.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/rrp-academia/icono-192.png">
+<link rel="manifest" href="/rrp-academia/manifest.webmanifest">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px;
+    background: radial-gradient(1200px 600px at 20% -10%, #1d2f7a 0%, transparent 60%), radial-gradient(900px 500px at 110% 110%, #3a2c0d 0%, transparent 55%), #0b0d12;
+    color: #eceef3; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { width: 100%; max-width: 420px; }
+  .tarjeta { background: rgba(23, 26, 33, .86); border: 1px solid #2a2f3a; border-radius: 20px; padding: 30px 26px 26px; box-shadow: 0 30px 80px rgba(0,0,0,.45); backdrop-filter: blur(10px); }
+  .sello { width: 60px; height: 60px; border-radius: 16px; display: grid; place-items: center; margin-bottom: 18px; background: linear-gradient(140deg, #1d2f7a, #2546b8 60%, #3d63e0); box-shadow: inset 0 0 0 1px rgba(255,255,255,.15); }
+  .sello svg { width: 34px; height: 34px; }
+  h1 { margin: 0 0 4px; font-size: 1.7rem; letter-spacing: -.01em; }
+  p { margin: 0 0 20px; color: #b3b8c5; }
+  label { display: block; font-weight: 650; font-size: .9rem; margin-bottom: 8px; }
+  .campo { position: relative; }
+  input { width: 100%; font: inherit; font-size: 1.05rem; padding: 14px 52px 14px 14px; border-radius: 12px; border: 1px solid #353b48; background: #0f1218; color: #fff; outline: none; }
+  input:focus { border-color: #7d9bff; box-shadow: 0 0 0 4px rgba(125,155,255,.18); }
+  .ver { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 42px; height: 42px; border: 0; border-radius: 10px; background: transparent; color: #b3b8c5; cursor: pointer; font-size: 1.1rem; }
+  button.entrar { margin-top: 16px; width: 100%; min-height: 50px; border: 0; border-radius: 12px; background: #7d9bff; color: #0b0f1e; font: inherit; font-weight: 800; font-size: 1.02rem; cursor: pointer; }
+  button.entrar:disabled { opacity: .6; cursor: progress; }
+  .estado { min-height: 1.5em; margin-top: 14px; font-size: .92rem; color: #b3b8c5; }
+  .estado.error { color: #ff8a7d; }
+  .pie { margin-top: 18px; text-align: center; font-size: .8rem; color: #868c9b; }
+  .oculto { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <div class="tarjeta">
+    <div class="sello" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M32 9l5.2 17.8L55 32l-17.8 5.2L32 55l-5.2-17.8L9 32l17.8-5.2z" fill="#f3d27a"/></svg></div>
+    <h1>Academia RRP</h1>
+    <p>Tu web privada de pintura de miniaturas. Escribe la frase de acceso: se recuerda en este dispositivo.</p>
+    <form id="formulario" autocomplete="on">
+      <input type="text" name="username" value="academia" autocomplete="username" class="oculto" aria-hidden="true" tabindex="-1">
+      <label for="frase">Frase de acceso</label>
+      <div class="campo">
+        <input id="frase" name="password" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" required>
+        <button class="ver" type="button" id="ver" aria-label="Mostrar la frase">👁</button>
+      </div>
+      <button class="entrar" type="submit" id="entrar">Entrar</button>
+      <div class="estado" id="estado" role="status" aria-live="polite"></div>
+    </form>
+  </div>
+  <p class="pie">Todo el contenido está cifrado. Sin la frase no se puede leer.</p>
+</main>
+<script>
+"use strict";
+const BASE = "/rrp-academia/";
+const CFG = {"version": 1, "sal": "dTCPnHwu0zYqXHc7gu0eXg==", "iter": 250000, "comprobar": "ZUTi3XX1CXenE2rX11a3RaofSRPbkKQB85dtwd5efeijx1y+z9NEVCk="};
+const estado = document.getElementById("estado");
+const boton = document.getElementById("entrar");
+const avisar = (t, error) => { estado.textContent = t; estado.classList.toggle("error", !!error); };
+const desde64 = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+
+function abrirBD() {
+  return new Promise((ok, mal) => {
+    const r = indexedDB.open("academia", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("claves");
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => mal(r.error);
+  });
+}
+async function guardarClave(bytes) {
+  const bd = await abrirBD();
+  await new Promise((ok, mal) => { const t = bd.transaction("claves", "readwrite"); t.objectStore("claves").put(bytes.buffer.slice(0), "k"); t.oncomplete = ok; t.onerror = () => mal(t.error); });
+}
+async function leerClave() {
+  const bd = await abrirBD();
+  return new Promise(ok => { const t = bd.transaction("claves").objectStore("claves").get("k"); t.onsuccess = () => ok(t.result || null); t.onerror = () => ok(null); });
+}
+async function claveValida(bytes) {
+  try {
+    const aes = await crypto.subtle.importKey("raw", bytes.slice(0, 32), "AES-GCM", false, ["decrypt"]);
+    const blob = desde64(CFG.comprobar);
+    const t = await crypto.subtle.decrypt({ name: "AES-GCM", iv: blob.slice(0, 12), additionalData: new TextEncoder().encode("__comprobar__") }, aes, blob.slice(12));
+    return new TextDecoder().decode(t) === "__comprobar__";
+  } catch (e) { return false; }
+}
+async function derivar(frase) {
+  const limpia = frase.normalize("NFC").trim().toLowerCase().split(/\s+/).join(" ");
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(limpia), "PBKDF2", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: desde64(CFG.sal), iterations: CFG.iter }, base, 512));
+}
+function destino() {
+  const volver = new URLSearchParams(location.search).get("volver");
+  if (volver && volver.startsWith(BASE + "s/")) return volver;
+  if (location.pathname.startsWith(BASE + "s/")) return location.pathname + location.search + location.hash;
+  return BASE + "s/index.html";
+}
+async function preparar() {
+  if (!("serviceWorker" in navigator) || !window.crypto || !crypto.subtle || !window.indexedDB) {
+    avisar("Este navegador no permite abrir la web cifrada (¿modo privado?). Prueba con Chrome, Edge, Safari o Firefox normales.", true);
+    boton.disabled = true;
+    return null;
+  }
+  const reg = await navigator.serviceWorker.register(BASE + "sw.js", { scope: BASE });
+  await navigator.serviceWorker.ready;
+  return reg;
+}
+async function irDentro() {
+  const sw = navigator.serviceWorker;
+  // Salvaguarda: si el navegador no deja que el descifrado tome la página, no se recarga sin fin
+  const ahora = Date.now(), previos = JSON.parse(sessionStorage.getItem("acad-saltos") || "[]").filter(t => ahora - t < 15000);
+  if (previos.length >= 3) { avisar("El navegador no activa el descifrado. Cierra esta pestaña y vuelve a abrir la Academia.", true); boton.disabled = false; return; }
+  sessionStorage.setItem("acad-saltos", JSON.stringify([...previos, ahora]));
+  if (sw.controller) sw.controller.postMessage({ tipo: "clave" });
+  if (!sw.controller) await new Promise(ok => { sw.addEventListener("controllerchange", ok, { once: true }); setTimeout(ok, 2500); });
+  location.replace(destino());
+}
+async function entrarCon(bytes) {
+  if (!(await claveValida(bytes))) return false;
+  await guardarClave(bytes);
+  await irDentro();
+  return true;
+}
+document.getElementById("ver").addEventListener("click", () => {
+  const i = document.getElementById("frase");
+  i.type = i.type === "password" ? "text" : "password";
+});
+document.getElementById("formulario").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const frase = document.getElementById("frase").value;
+  if (!frase.trim()) return;
+  boton.disabled = true; avisar("Comprobando…");
+  try {
+    const ok = await entrarCon(await derivar(frase));
+    if (!ok) { avisar("Esa frase no es la correcta. Revisa las palabras y el número.", true); boton.disabled = false; }
+    else avisar("Abriendo…");
+  } catch (e) { avisar("No se pudo entrar: " + e.message, true); boton.disabled = false; }
+});
+(async () => {
+  try {
+    if (!(await preparar())) return;
+    const m = location.hash.match(/[#&]k=([A-Za-z0-9_-]+)/);
+    if (m) {
+      history.replaceState(null, "", location.pathname + location.search);
+      avisar("Abriendo con el enlace…");
+      if (await entrarCon(desde64(m[1]))) return;
+      avisar("El enlace no es válido. Escribe la frase de acceso.", true);
+    }
+    const guardada = await leerClave();
+    if (guardada && (await claveValida(new Uint8Array(guardada)))) { avisar("Abriendo…"); await irDentro(); return; }
+    document.getElementById("frase").focus();
+  } catch (e) { avisar("Error al preparar la web: " + e.message, true); }
+})();
+</script>
+</body>
+</html>
